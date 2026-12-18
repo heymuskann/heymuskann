@@ -1,7 +1,7 @@
 <a href="https://github.com/supermemoryai">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/heymuskann/heymuskann/main/pet/pet-dark.svg">
-    <img alt="a tiny pixel pet that eats my commits. it wakes up, waves and says: hi, i'm muskan, gtm engineer at supermemory" src="https://raw.githubusercontent.com/heymuskann/heymuskann/main/pet/pet-light.svg" width="830">
+    <img alt="a tiny pixel hamster that eats my commits. it pops up, says hi, i'm muskan, then puts on its glasses for gtm engineer at supermemory" src="https://raw.githubusercontent.com/heymuskann/heymuskann/main/pet/pet-light.svg" width="830">
   </picture>
 </a>
 
