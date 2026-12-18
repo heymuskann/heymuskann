@@ -7,8 +7,9 @@ The pet naps until a commit drops in, wakes up, waves while it says "hi, i'm
 muskan", puts on glasses for "gtm engineer at supermemory", then hops.
 
 The SVGs use CSS animation only, with the fonts inlined and no scripts, so GitHub
-shows them as plain images. Each one comes to rest on the finished picture, which
-is also what anyone with reduced motion sees. A GitHub Action runs this every six
+shows them as plain images. The story plays on a 12 second loop: after you've had
+time to read, the bubble pops away, the pet naps and the commits drop in again.
+Anyone with reduced motion sees the finished picture, standing still. A GitHub Action runs this every six
 hours and commits the SVGs when the numbers change. Standard library only.
 """
 import base64, datetime as dt, json, os, re, urllib.request
@@ -228,33 +229,29 @@ FONTS = ("@font-face{font-family:GM;src:url(data:font/woff2;base64,%s) format('w
          "@font-face{font-family:GS;src:url(data:font/woff2;base64,%s) format('woff2');font-weight:100 900}"
          % (font("GeistMono-var.woff2"), font("Geist-var.woff2")))
 
+CYCLE = 12.0      # one full story, in seconds; the SVG plays it on repeat
+
 CSS = """
 .lbl{font:600 11px GM,ui-monospace,Menlo,monospace;letter-spacing:.14em;fill:@ACCENT}
 .k{font:500 10.5px GM,ui-monospace,Menlo,monospace;letter-spacing:.1em;fill:@ACCENT}
 .v{font:400 13px GM,ui-monospace,Menlo,monospace;fill:@TEXT}
 .cap{font:400 14px GS,system-ui,-apple-system,sans-serif;fill:@SOFT}
-.show{animation:show .01s both}
-.hide{animation:hide .01s both}
-@keyframes show{from{opacity:0}to{opacity:1}}
-@keyframes hide{from{opacity:1}to{opacity:0}}
-@keyframes blip{0%,100%{opacity:1}}
-@keyframes bob{0%,100%{transform:translateY(0)}35%{transform:translateY(-14px)}}
-@keyframes hop{0%,100%{transform:translateY(0)}40%{transform:translateY(-26px)}}
 @keyframes breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.02,1.045)}}
-@keyframes drop{from{opacity:0;transform:translateY(-46px)}}
 @keyframes wave{from{transform:rotate(-12deg)}to{transform:rotate(22deg)}}
-@keyframes bub{from{opacity:0;transform:scale(.25)}}
-@keyframes wd{from{opacity:0;transform:translateY(6px)}}
 @keyframes drift{from{transform:translateX(-12px)}to{transform:translateX(12px)}}
 .cl{animation:drift 6s ease-in-out infinite alternate}
+.br{animation:breathe 1.5s ease-in-out infinite}
 .z{font:600 15px GM,ui-monospace,Menlo,monospace;fill:#FFFFFF;opacity:0;animation:z 1.5s ease-out infinite}
 @keyframes z{0%{opacity:0;transform:translate(0,0)}25%{opacity:1}100%{opacity:0;transform:translate(12px,-30px)}}
-.fall{opacity:0;animation:fall .55s cubic-bezier(.5,0,.9,.6) both}
-@keyframes fall{0%{opacity:0;transform:translate(var(--dx),-130px)}6%{opacity:1}85%{opacity:1;transform:translate(0,0)}100%{opacity:0;transform:translate(0,4px)}}
-.plus{font:600 13px GM,ui-monospace,Menlo,monospace;fill:#FFFFFF;opacity:0;animation:plus .9s ease-out both}
-@keyframes plus{0%{opacity:0;transform:translateY(4px)}20%{opacity:1}100%{opacity:0;transform:translateY(-22px)}}
+.plus{font:600 13px GM,ui-monospace,Menlo,monospace;fill:#FFFFFF;opacity:0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 """
+POP = "animation-timing-function:cubic-bezier(.3,1.5,.5,1)"
+SPRING = "animation-timing-function:cubic-bezier(.3,1.6,.5,1)"
+BOUNCE = "animation-timing-function:cubic-bezier(.3,0,.4,1)"
+FALL = "animation-timing-function:cubic-bezier(.5,0,.9,.6)"
+OUT = "animation-timing-function:ease-out"
+AWAY = "animation-timing-function:cubic-bezier(.55,0,1,.45)"
 
 
 def draw(theme, st):
@@ -266,11 +263,32 @@ def draw(theme, st):
     mouth = (px + 10 * P, py + 10 * P)
     foot = f"transform-origin:{px + 10 * P}px {ground}px"
 
-    T_WAKE, T_BUB, WAVE, T_GLASS, T_HOP = 1.4, 2.35, (2.45, 4.05), 4.15, 6.35
+    # the story: it naps, two commits drop in, it wakes and says hi word by word, puts on its
+    # glasses, hops, waits while you read, then the bubble pops away and it naps again
+    T_WAKE, T_BUB, WAVE, T_GLASS, T_HOP, T_OUT, T_SLEEP = 1.4, 2.35, (2.45, 4.05), 4.15, 6.35, 10.9, 11.3
     FALLS = [(0.85, -40), (1.55, 46)]
     LINES = [[("hi,", NAVY, 2.55), ("i'm", NAVY, 2.9), ("muskan", FIELD, 3.25)],
              [("gtm", NAVY, 4.7), ("engineer", NAVY, 5.05)],
              [("at", NAVY, 5.45), ("supermemory", NAVY, 5.8)]]
+    asleep, awake = [(0, T_WAKE), (T_SLEEP, CYCLE)], [(T_WAKE, T_SLEEP)]
+
+    kf = {}
+
+    def track(*stops):
+        """One looping animation from (seconds, css) stops; a stop's easing runs until the next stop."""
+        body = "".join(f"{t / CYCLE * 100:.3f}%{{{css}}}" for t, css in stops)
+        return f"animation:{kf.setdefault(body, f'k{len(kf)}')} {CYCLE:g}s linear infinite"
+
+    def shown(*spans):
+        """Visible inside each (start, end) span and hidden outside them, as hard cuts."""
+        cuts = {0: 0}
+        for a, b_ in spans:
+            cuts[a] = 1
+            if b_ < CYCLE:
+                cuts[b_] = 0
+        pts = sorted(cuts.items())
+        pts.append((CYCLE, pts[-1][1]))
+        return track(*[(t, f"opacity:{v};animation-timing-function:step-end") for t, v in pts])
 
     css = CSS
     for k in ("accent", "text", "soft"):
@@ -299,28 +317,53 @@ def draw(theme, st):
         b.append(f'<g shape-rendering="crispEdges">{runs(FLOWER, fx, ground - 5 * P, P)}</g>')
     b.append(f'<rect x="{px + 3 * P}" y="{ground + P - 3}" width="{14 * P}" height="5" fill="{NAVY}" fill-opacity=".16"/>')
 
-    # asleep, then awake: talking mouth, glasses and a waving paw ride along with the body
-    b.append(f'<g style="opacity:0;{foot};animation:hide .01s {T_WAKE}s both,breathe 1.6s ease-in-out infinite" '
-             f'shape-rendering="crispEdges">{runs(sprite(FACES["sleep"]), px, py, P)}</g>')
-    talk = ",".join(f"blip .17s {t}s" for line in LINES for (_, _, t) in line)
+    # asleep, breathing
+    b.append(f'<g style="opacity:0;{shown(*asleep)}"><g class="br" style="{foot}" shape-rendering="crispEdges">'
+             f'{runs(sprite(FACES["sleep"]), px, py, P)}</g></g>')
+    # awake: it bobs, talks, waves, puts on glasses and hops (visibility, movement and breathing each get a layer)
+    moves = track((0, "transform:translateY(0)"),
+                  (T_WAKE, f"transform:translateY(0);{BOUNCE}"),
+                  (T_WAKE + .175, f"transform:translateY(-14px);{BOUNCE}"),
+                  (T_WAKE + .5, f"transform:translateY(0);{BOUNCE}"),
+                  (T_WAKE + .675, f"transform:translateY(-14px);{BOUNCE}"),
+                  (T_WAKE + 1, "transform:translateY(0)"),
+                  (T_HOP, f"transform:translateY(0);{BOUNCE}"),
+                  (T_HOP + .24, f"transform:translateY(-26px);{BOUNCE}"),
+                  (T_HOP + .6, "transform:translateY(0)"),
+                  (CYCLE, "transform:translateY(0)"))
+    glasses = track((0, "opacity:0;transform:translateY(-46px)"),
+                    (T_GLASS, f"opacity:0;transform:translateY(-46px);{POP}"),
+                    (T_GLASS + .5, "opacity:1;transform:translateY(0)"),
+                    (CYCLE, "opacity:1;transform:translateY(0)"))
+    talk = shown(*[(t, t + .17) for line in LINES for (_, _, t) in line])
     pivot = f"transform-origin:{px + P}px {py + 9 * P}px"
     happy = [runs(sprite(FACES["happy"]), px, py, P),
-             f'<g style="opacity:0;animation:{talk}">{cells(TALK, px, py, P)}</g>',
-             f'<g style="animation:drop .5s cubic-bezier(.3,1.5,.5,1) {T_GLASS}s both">{cells(GLASSES, px, py, P)}</g>',
-             f'<g style="opacity:0;animation:blip {WAVE[1] - WAVE[0]:.2f}s linear {WAVE[0]}s">'
-             f'<g style="{pivot};animation:wave .3s ease-in-out {WAVE[0]}s infinite alternate">'
+             f'<g style="opacity:0;{talk}">{cells(TALK, px, py, P)}</g>',
+             f'<g style="{glasses}">{cells(GLASSES, px, py, P)}</g>',
+             f'<g style="opacity:0;{shown(WAVE)}"><g style="{pivot};animation:wave .3s ease-in-out infinite alternate">'
              f'{runs(PAW, px - 4 * P, py + 4 * P, P)}</g></g>']
-    b.append(f'<g style="{foot};animation:show .01s {T_WAKE}s both,bob .5s cubic-bezier(.3,0,.4,1) {T_WAKE}s 2,'
-             f'breathe 1.6s ease-in-out {T_WAKE + 1.0}s infinite,hop .6s cubic-bezier(.3,0,.4,1) {T_HOP}s 1" '
-             f'shape-rendering="crispEdges">{"".join(happy)}</g>')
+    b.append(f'<g style="{shown(*awake)}"><g style="{moves}"><g class="br" style="{foot}" shape-rendering="crispEdges">'
+             f'{"".join(happy)}</g></g></g>')
     zs = "".join(f'<text class="z" x="{px + 20 * P + 2 + k * 3}" y="{py + 44 - k * 4}" style="animation-delay:{k * 0.5:.1f}s">z</text>'
                  for k in range(3))
-    b.append(f'<g style="opacity:0;animation:hide .01s {T_WAKE - 0.3:.2f}s both">{zs}</g>')
+    b.append(f'<g style="opacity:0;{shown((0, T_WAKE - .3), (T_SLEEP + .2, CYCLE))}">{zs}</g>')
     for t, dx in FALLS:
-        b.append(f'<g class="fall" style="animation-delay:{t:.2f}s;--dx:{dx}px" shape-rendering="crispEdges">'
+        fall = track((0, f"opacity:0;transform:translate({dx}px,-130px)"),
+                     (t, f"opacity:0;transform:translate({dx}px,-130px);{FALL}"),
+                     (t + .033, f"opacity:1;{FALL}"),
+                     (t + .4675, f"opacity:1;transform:translate(0,0);{FALL}"),
+                     (t + .55, "opacity:0;transform:translate(0,4px)"),
+                     (CYCLE, "opacity:0;transform:translate(0,4px)"))
+        b.append(f'<g style="opacity:0;{fall}" shape-rendering="crispEdges">'
                  f'<rect x="{mouth[0] - 8}" y="{mouth[1] - 16}" width="16" height="16" fill="{LINE}"/>'
                  f'<rect x="{mouth[0] - 8}" y="{mouth[1] - 16}" width="8" height="8" fill="{WHITE}"/></g>')
-        b.append(f'<text class="plus" x="{px + 3 * P}" y="{py + 12}" style="animation-delay:{t + 0.47:.2f}s">+1</text>')
+        s = t + .47
+        plus = track((0, "opacity:0;transform:translateY(4px)"),
+                     (s, f"opacity:0;transform:translateY(4px);{OUT}"),
+                     (s + .18, f"opacity:1;{OUT}"),
+                     (s + .9, "opacity:0;transform:translateY(-22px)"),
+                     (CYCLE, "opacity:0;transform:translateY(-22px)"))
+        b.append(f'<text class="plus" x="{px + 3 * P}" y="{py + 12}" style="{plus}">+1</text>')
     b.append("</g>")
 
     # the speech bubble, one word at a time
@@ -335,10 +378,19 @@ def draw(theme, st):
     for k, line in enumerate(LINES):
         col = 0
         for w, colr, t in line:
-            words.append(f'<g fill="{colr}" style="animation:wd .24s cubic-bezier(.3,1.6,.5,1) {t}s both">'
-                         f'{pixword(w, tx + col * U, ty + k * PITCH * U)}</g>')
+            pop = track((0, "opacity:0;transform:translateY(6px)"),
+                        (t, f"opacity:0;transform:translateY(6px);{SPRING}"),
+                        (t + .24, "opacity:1;transform:translateY(0)"),
+                        (CYCLE, "opacity:1;transform:translateY(0)"))
+            words.append(f'<g fill="{colr}" style="{pop}">{pixword(w, tx + col * U, ty + k * PITCH * U)}</g>')
             col += wordw(w) + SPACE
-    b.append(f'<g style="transform-origin:{bx + 2 * U}px {by + tip_row * U}px;animation:bub .36s cubic-bezier(.3,1.5,.5,1) {T_BUB}s both" '
+    bub = track((0, "opacity:0;transform:scale(.25)"),
+                (T_BUB, f"opacity:0;transform:scale(.25);{POP}"),
+                (T_BUB + .36, "opacity:1;transform:scale(1)"),
+                (T_OUT, f"opacity:1;transform:scale(1);{AWAY}"),
+                (T_OUT + .22, "opacity:0;transform:scale(.25)"),
+                (CYCLE, "opacity:0;transform:scale(.25)"))
+    b.append(f'<g style="transform-origin:{bx + 2 * U}px {by + tip_row * U}px;{bub}" '
              f'shape-rendering="crispEdges">{rects(fill, bx, by, WHITE)}{rects(edge, bx, by, NAVY)}{"".join(words)}</g>')
     b.append(f'<path d="{frame}" fill="none" stroke="{theme["bezel"]}" stroke-width="3" shape-rendering="crispEdges"/>')
 
@@ -351,15 +403,15 @@ def draw(theme, st):
         b.append(f'<text class="k" x="{rx}" y="{y}">{k}</text>')
         if v:
             b.append(f'<text class="v" x="{vx}" y="{y}">{v}</text>')
-    b.append(f'<text class="v hide" x="{vx}" y="92" style="opacity:0;animation-delay:{T_WAKE}s">sleepy</text>')
-    b.append(f'<text class="v show" x="{vx}" y="92" style="animation-delay:{T_WAKE}s">happy</text>')
+    b.append(f'<text class="v" x="{vx}" y="92" style="opacity:0;{shown(*asleep)}">sleepy</text>')
+    b.append(f'<text class="v" x="{vx}" y="92" style="{shown(*awake)}">happy</text>')
     ly = 92 + 4 * 28
     b.append(f'<text class="k" x="{rx}" y="{ly}">LOVE</text>')
     fills = {7: FALLS[0][0] + 0.47, 8: FALLS[1][0] + 0.47, 9: T_HOP + 0.25}
     for s in range(10):
         x = vx + s * 16
         b.append(f'<rect x="{x + .5}" y="{ly - 9.5}" width="11" height="11" fill="none" stroke="{theme["empty"]}"/>')
-        anim = f' class="show" style="animation-delay:{fills[s]:.2f}s"' if s in fills else ""
+        anim = f' style="{shown((fills[s], T_SLEEP))}"' if s in fills else ""
         b.append(f'<rect{anim} x="{x}" y="{ly - 10}" width="12" height="12" fill="{theme["accent"]}"/>')
     b.append(f'<text class="cap" x="{rx}" y="{sy + sh - 34}">it eats my commits</text>')
     b.append(f'<text class="cap" x="{rx}" y="{sy + sh - 12}">no commits, it naps</text>')
@@ -367,9 +419,9 @@ def draw(theme, st):
     title = (f"a tiny pixel pet wakes up when a commit drops in, waves and says: hi, i'm muskan, "
              f"gtm engineer at supermemory. it ate {plural(st['week'], 'contribution')} this week "
              f"and is on a {st['streak']} day streak")
+    keyframes = "".join(f"@keyframes {name}{{{body}}}" for body, name in kf.items())
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" '
-            f'aria-label="{title}"><title>{title}</title><style>{FONTS}{css}</style>{"".join(b)}</svg>')
-
+            f'aria-label="{title}"><title>{title}</title><style>{FONTS}{css}{keyframes}</style>{"".join(b)}</svg>')
 
 if __name__ == "__main__":
     st = stats(calendar())
